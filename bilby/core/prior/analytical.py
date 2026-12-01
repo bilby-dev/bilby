@@ -508,7 +508,7 @@ class Cosine(Prior):
 
     @xp_wrap
     def prob(self, val, *, xp=None):
-        """Return the prior probability of val. Defined over [-pi/2, pi/2].
+        """Return the prior probability of val.
 
         Parameters
         ==========
@@ -518,7 +518,8 @@ class Cosine(Prior):
         =======
         float: Prior probability of val
         """
-        return xp.cos(val) / 2 * self.is_in_prior_range(val)
+        norm = xp.sin(xp.asarray(self.maximum)) - xp.sin(xp.asarray(self.minimum))
+        return xp.cos(val) / norm * self.is_in_prior_range(val)
 
     @xp_wrap
     def cdf(self, val, *, xp=None):
@@ -579,7 +580,7 @@ class Sine(Prior):
 
     @xp_wrap
     def prob(self, val, *, xp=None):
-        """Return the prior probability of val. Defined over [0, pi].
+        """Return the prior probability of val.
 
         Parameters
         ==========
@@ -589,7 +590,8 @@ class Sine(Prior):
         =======
         Union[float, array_like]: Prior probability of val
         """
-        return xp.sin(val) / 2 * self.is_in_prior_range(val)
+        norm = xp.cos(xp.asarray(self.minimum)) - xp.cos(xp.asarray(self.maximum))
+        return xp.sin(val) / norm * self.is_in_prior_range(val)
 
     @xp_wrap
     def cdf(self, val, *, xp=None):
