@@ -4,6 +4,7 @@ import array_api_compat as aac
 import bilby
 import numpy as np
 import pytest
+from scipy.integrate import cumulative_trapezoid
 
 
 @pytest.mark.array_backend
@@ -284,6 +285,23 @@ def test_powerlaw_small_values(xp, alpha):
     ln_prob = prior.ln_prob(val)
     assert xp.all(xp.isfinite(prob[val >= prior.minimum]))
     assert xp.all(xp.isfinite(ln_prob[val >= prior.minimum]))
+
+
+@pytest.mark.parametrize(
+    "prior",
+    [
+        bilby.core.prior.Cosine(minimum=0, maximum=np.pi / 2),
+        bilby.core.prior.Cosine(minimum=-0.5, maximum=1.0),
+        bilby.core.prior.Sine(minimum=0, maximum=np.pi / 2),
+        bilby.core.prior.Sine(minimum=0.5, maximum=2.0),
+    ],
+)
+def test_sine_cosine_prob_matches_cdf_on_custom_bounds(xp, prior):
+    val = xp.linspace(prior.minimum, prior.maximum, 10001)
+    integrated = cumulative_trapezoid(
+        np.asarray(prior.prob(val)), np.asarray(val), initial=0
+    )
+    np.testing.assert_allclose(integrated, np.asarray(prior.cdf(val)), atol=1e-6)
 
 
 if __name__ == "__main__":
