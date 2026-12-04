@@ -30,10 +30,15 @@ PRECESSING_SPINS = dict(
 )
 
 
-def make_likelihoods(chirp_mass, mass_ratio, spins, epsilon=0.05):
+def make_likelihoods(
+    chirp_mass, mass_ratio, spins, epsilon=0.05, minimum_frequencies=None
+):
     """Inject a signal with network optimal SNR squared of 200 into zero noise
     and return the unbinned, the mode-by-mode and the existing relative-binning
-    likelihoods, with the injection as fiducial parameters."""
+    likelihoods, with the injection as fiducial parameters. The existing
+    relative-binning likelihood is None if `minimum_frequencies`, a dict of
+    minimum frequency per interferometer, is given, since it requires the same
+    minimum frequency in all of them."""
     parameters = dict(
         chirp_mass=chirp_mass,
         mass_ratio=mass_ratio,
@@ -70,7 +75,9 @@ def make_likelihoods(chirp_mass, mass_ratio, spins, epsilon=0.05):
         start_time=parameters["geocent_time"] - duration + 2,
     )
     for ifo in ifos:
-        ifo.minimum_frequency = MINIMUM_FREQUENCY
+        ifo.minimum_frequency = (minimum_frequencies or {}).get(
+            ifo.name, MINIMUM_FREQUENCY
+        )
     polarizations = waveform_generator(
         bilby.gw.source.lal_binary_black_hole
     ).frequency_domain_strain(parameters)
@@ -99,6 +106,8 @@ def make_likelihoods(chirp_mass, mass_ratio, spins, epsilon=0.05):
         fiducial_parameters=parameters,
         epsilon=epsilon,
     )
+    if minimum_frequencies is not None:
+        return parameters, unbinned, by_mode, None
     summed = bilby.gw.likelihood.RelativeBinningGravitationalWaveTransient(
         interferometers=ifos,
         waveform_generator=waveform_generator(
@@ -131,6 +140,20 @@ class TestModeByModeRelativeBinningLikelihood(unittest.TestCase):
         )
         nearby = parameters.copy()
         nearby.update(chirp_mass=chirp_mass * 1.0002, phase=1.5, a_1=0.45, theta_jn=0.9)
+        for point in [parameters, nearby]:
+            self.assertAlmostEqual(
+                by_mode.log_likelihood_ratio(point),
+                unbinned.log_likelihood_ratio(point),
+                delta=0.1,
+            )
+
+    def test_different_minimum_frequencies_match_unbinned(self):
+        parameters, unbinned, by_mode, _ = make_likelihoods(
+            30, 0.5, PRECESSING_SPINS, minimum_frequencies=dict(L1=30)
+        )
+        self.assertEqual(by_mode.bin_freqs[0], MINIMUM_FREQUENCY)
+        nearby = parameters.copy()
+        nearby.update(chirp_mass=30 * 1.0002, phase=1.5, a_1=0.45, theta_jn=0.9)
         for point in [parameters, nearby]:
             self.assertAlmostEqual(
                 by_mode.log_likelihood_ratio(point),

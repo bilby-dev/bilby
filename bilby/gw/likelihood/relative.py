@@ -772,6 +772,11 @@ class ModeByModeRelativeBinningGravitationalWaveTransient(
         Compute the detector response of each harmonic of the fiducial
         waveform on the full frequency grid.
 
+        The response is not masked to each interferometer's frequency band,
+        so that it is nonzero at every bin edge when the interferometers have
+        different minimum frequencies; :meth:`compute_summary_data` applies
+        the band through the inverse PSD.
+
         If :code:`safe_fiducial_parameters` is set, the waveform is computed
         at :func:`get_safe_fiducial_parameters` of :code:`parameters`. The
         maximum frequency of the bins is set to the last frequency at which
@@ -806,7 +811,9 @@ class ModeByModeRelativeBinningGravitationalWaveTransient(
 
         for interferometer in self.interferometers:
             waveforms = interferometer.get_detector_response(
-                self.fiducial_polarizations, parameters
+                self.fiducial_polarizations,
+                parameters,
+                frequencies=interferometer.frequency_array,
             )
             self.per_detector_fiducial_mode_waveforms[interferometer.name] = waveforms
             self.per_detector_fiducial_waveforms[interferometer.name] = waveforms.sum(
