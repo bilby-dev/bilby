@@ -6,10 +6,9 @@ import numpy as np
 import scipy.stats
 from scipy.special import erfinv
 
-from .base import Prior, PriorException
-from ..utils import logger, infer_args_from_method, get_dict_with_properties
-from ..utils import random
 from ...compat.utils import xp_wrap
+from ..utils import get_dict_with_properties, infer_args_from_method, logger, random
+from .base import Prior, PriorException
 
 
 class BaseJointPriorDist(object):
@@ -890,7 +889,7 @@ class JointPrior(Prior):
         else:
             # if not all parameters have been requested yet, just return 0
             if isinstance(val, (float, int)):
-                return 0.0
+                return xp.zeros(1)
             else:
                 try:
                     # check value has a length
@@ -899,7 +898,7 @@ class JointPrior(Prior):
                     raise TypeError("Invalid type for ln_prob: {}".format(e))
 
                 if len(val) == 1:
-                    return 0.0
+                    return xp.zeros(1)
                 else:
                     return xp.zeros_like(val)
 

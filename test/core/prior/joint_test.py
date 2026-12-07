@@ -1,6 +1,6 @@
 import unittest
-import bilby
 
+import bilby
 import numpy as np
 
 
@@ -37,6 +37,36 @@ MultivariateGaussianDist(
                 self.assertTrue(
                     np.all(np.array(item) == np.array(fromstr.__getattribute__(key)))
                 )
+
+
+class TestMultivariateGaussianPriorLnProb(unittest.TestCase):
+    def setUp(self):
+        mvg = bilby.core.prior.MultivariateGaussianDist(
+            names=["testa", "testb"], mus=[0, 0], covs=[[1, 0.5], [0.5, 1]]
+        )
+        self.priors = bilby.core.prior.PriorDict()
+        self.priors["uniform"] = bilby.core.prior.Uniform(
+            name="uniform", minimum=0, maximum=1
+        )
+        self.priors["testa"] = bilby.core.prior.MultivariateGaussian(
+            name="testa", dist=mvg
+        )
+        self.priors["testb"] = bilby.core.prior.MultivariateGaussian(
+            name="testb", dist=mvg
+        )
+        self.mvg = mvg
+
+    def tearDown(self):
+        del self.priors
+        del self.mvg
+
+    def test_single_float_ln_prob_is_array(self):
+        self.assertEqual(self.priors["testa"].ln_prob(0.1).shape, (1,))
+
+    def test_prior_dict_ln_prob_mixed_single_sample(self):
+        sample = {"uniform": np.array([0.5]), "testa": 0.1, "testb": -0.2}
+        expected = self.mvg.ln_prob(np.array([0.1, -0.2]))
+        self.assertTrue(np.allclose(self.priors.ln_prob(sample), expected))
 
 
 class TestMultivariateGaussianDistParameterScales(unittest.TestCase):
