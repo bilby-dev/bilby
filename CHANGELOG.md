@@ -5,6 +5,10 @@ The original MRs are only visible on the [LIGO GitLab repository](https://git.li
 
 ## [Unreleased]
 
+### Fixes
+
+- `MultivariateGaussian.ln_prob` now returns an array of length 1 for a single float input, so `PriorDict.ln_prob` works with a mix of multivariate Gaussian and analytical priors (#1031)
+
 ## [3.0.0b1]
 
 This is the first beta release of Bilby version 3.
