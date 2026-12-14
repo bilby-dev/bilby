@@ -145,6 +145,10 @@ class CoupledTimeAndFrequencySeries:
         self._time_array_updated = False
 
     @property
+    def end_time(self):
+        return self.start_time + self.duration
+
+    @property
     def array_backend(self):
         return array_module(self.frequency_array)
 
