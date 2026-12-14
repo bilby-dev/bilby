@@ -23,9 +23,7 @@ class Dummy:
     axes: np.ndarray
     scale: float = 1
     rseed: float = 1234
-    kwargs: dict = dict(
-        walks=500, live=np.zeros((2, 4)), periodic=None, reflective=None
-    )
+    kwargs: dict = dict(walks=500, live=np.zeros((2, 4)), periodic=None)
     prior_transform: callable = lambda x: x
     loglikelihood: callable = lambda x: 0
     loglstar: float = -1
@@ -151,11 +149,13 @@ class TestDynesty(unittest.TestCase):
             facc=0.2,
             save_bounds=False,
             dlogz=0.1,
-            bound="live",
+            bound="default",
             update_interval=600,
         )
         for key in expected:
             self.assertEqual(expected[key], self.sampler.kwargs[key])
+
+        self.assertEqual("none", self.sampler.sampler_init_kwargs["bound"])
 
     def test_translate_kwargs(self):
         expected = 1000
@@ -168,17 +168,17 @@ class TestDynesty(unittest.TestCase):
 
     def test_prior_boundary(self):
         self.priors["a"] = bilby.core.prior.Prior(boundary="periodic")
-        self.priors["b"] = bilby.core.prior.Prior(boundary="reflective")
+        self.priors["b"] = bilby.core.prior.Prior(boundary=None)
         self.priors["c"] = bilby.core.prior.Prior(boundary=None)
-        self.priors["d"] = bilby.core.prior.Prior(boundary="reflective")
+        self.priors["d"] = bilby.core.prior.Prior(boundary=None)
         self.priors["e"] = bilby.core.prior.Prior(boundary="periodic")
         self.init_sampler()
         self.assertEqual(
             [0, 4], self.dysampler.internal_sampler_next.sampler_kwargs["periodic"]
         )
-        self.assertEqual(
-            [1, 3],
-            self.dysampler.internal_sampler_next.sampler_kwargs["reflective"],
+        self.assertIsNone(self.sampler.kwargs.get("reflective"))
+        self.assertIsNone(
+            self.dysampler.internal_sampler_next.sampler_kwargs.get("reflective")
         )
 
     def test_sampler_kwargs_act(self):
@@ -206,6 +206,10 @@ class TestDynesty(unittest.TestCase):
         )
         self.assertEqual(self.dysampler.internal_sampler_next.naccept, 5)
         self.assertEqual(self.dysampler.internal_sampler_next.maxmcmc, 200)
+
+    def test_sampler_default_kwargs_unif(self):
+        self.init_sampler(sample="unif")
+        self.assertEqual(self.sampler.sampler_init_kwargs["bound"], "multi")
 
     def test_run_test_runs(self):
         self.sampler._run_test()
@@ -289,6 +293,13 @@ class TestDynesty(unittest.TestCase):
         self.assertEqual(context.exception.code, self.sampler.exit_code)
         self.assertIs(context.exception.__cause__, error)
 
+    def test_proposals_set_on_init(self):
+        self.init_sampler(proposals=["diff", "volumetric"])
+        self.assertEqual(
+            self.dysampler.internal_sampler_next.sampler_kwargs["proposals"],
+            ["diff", "volumetric"],
+        )
+
 
 def test_get_expected_outputs():
     label = "par0"
@@ -306,21 +317,19 @@ class ProposalsTest(unittest.TestCase):
     def test_boundaries(self):
         inputs = np.array([0.1, 1.1, -1.3])
         expected = np.array([0.1, 0.1, 0.7])
-        periodic = [1]
-        reflective = [2]
+        periodic = [1, 2]
         self.assertLess(
-            max(
-                abs(
-                    dynesty_utils.apply_boundaries_(inputs, periodic, reflective)
-                    - expected
-                )
-            ),
+            max(abs(dynesty_utils.apply_boundaries_(inputs, periodic) - expected)),
             1e-10,
         )
 
     def test_boundaries_returns_none_outside_bound(self):
         inputs = np.array([0.1, 1.1, -1.3])
-        self.assertIsNone(dynesty_utils.apply_boundaries_(inputs, None, None))
+        self.assertIsNone(dynesty_utils.apply_boundaries_(inputs, None))
+
+    def test_boundaries_returns_none_outside_non_periodic_bound(self):
+        inputs = np.array([0.1, 1.1, -1.3])
+        self.assertIsNone(dynesty_utils.apply_boundaries_(inputs, [1]))
 
     def test_propose_volumetric(self):
         proposal_func = dynesty_utils.proposal_funcs["volumetric"]
@@ -392,6 +401,22 @@ class ProposalsTest(unittest.TestCase):
         assert np.array_equal(args.kwargs["live"][:1, :2], specific["diff"]["live"])
         del specific["diff"]["live"]
         self.assertDictEqual(specific, dict(diff=dict(mix=0.5, scale=1.19)))
+
+    def test_get_proposal_kwargs_diff_removes_starting_point(self):
+        live_points = np.array([[0, 0], [0.5, 0.5], [0, 1], [1, 0], [0.5, 0.5]])
+        args = Dummy(
+            u=np.array([0.5, 0.5]),
+            axes=np.eye(2),
+            live_points=live_points.copy(),
+            kwargs=dict(proposals=["diff"]),
+        )
+
+        _, _, specific = dynesty_utils._get_proposal_kwargs(args)
+
+        np.testing.assert_array_equal(
+            specific["diff"]["live"], [[0, 0], [0, 1], [1, 0]]
+        )
+        np.testing.assert_array_equal(args.live_points, live_points)
 
     def test_get_proposal_kwargs_volumetric(self):
         args = Dummy(u=-np.ones(4), axes=np.zeros((2, 2)), scale=4)
@@ -470,7 +495,7 @@ class TestReproducibility(unittest.TestCase):
 
         self.priors = bilby.core.prior.PriorDict()
         self.priors["m"] = bilby.core.prior.Uniform(0, 5, boundary="periodic")
-        self.priors["c"] = bilby.core.prior.Uniform(-2, 2, boundary="reflective")
+        self.priors["c"] = bilby.core.prior.Uniform(-2, 2)
         # Evaluate prior once to ensure normalization constant have been set
         theta = self.priors.sample()
         self.priors.ln_prob(theta)

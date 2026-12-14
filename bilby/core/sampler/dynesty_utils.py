@@ -3,7 +3,7 @@ from collections import namedtuple
 
 import numpy as np
 from dynesty.internal_samplers import InternalSampler, SamplerReturn
-from dynesty.utils import SamplerHistoryItem, apply_reflect, get_random_generator
+from dynesty.utils import SamplerHistoryItem, get_random_generator
 from scipy.stats import binom
 
 from ...bilby_mcmc.chain import calculate_tau
@@ -185,9 +185,7 @@ class EnsembleWalkSampler(BaseEnsembleSampler):
         naccept = 0
         ncall = 0
 
-        periodic = args.kwargs["periodic"]
-        reflective = args.kwargs["reflective"]
-        boundary_kwargs = dict(periodic=periodic, reflective=reflective)
+        periodic = args.kwargs.get("periodic", None)
 
         proposals, common_kwargs, proposal_kwargs = _get_proposal_kwargs(args)
         walks = len(proposals)
@@ -197,7 +195,7 @@ class EnsembleWalkSampler(BaseEnsembleSampler):
             u_prop = proposal_funcs[prop](
                 u=current_u, **common_kwargs, **proposal_kwargs[prop]
             )
-            u_prop = apply_boundaries_(u_prop=u_prop, **boundary_kwargs)
+            u_prop = apply_boundaries_(u_prop=u_prop, periodic=periodic)
             if u_prop is None:
                 continue
 
@@ -234,9 +232,7 @@ class EnsembleWalkSampler(BaseEnsembleSampler):
         # check that the number of accepted steps is consistent with the target
         # number of accepted steps, if it is much lower than the target, our
         # mcmc chain is too short and we may be open to bias. If we're hitting
-        # maxmcmc, this is expected, but it also happens at the beginning of the
-        # run or around phase transitions, so we discard this point and so an
-        # equivalent longer mcmc will happen at the next iteration
+        # maxmcmc, this is expected, so we only log it and keep the point
         dist = binom(n=walks, p=args.kwargs["target"] / walks)
         minimum = dist.ppf(1e-4)
         undersampled = naccept < minimum
@@ -249,17 +245,6 @@ class EnsembleWalkSampler(BaseEnsembleSampler):
                 naccept,
                 walks,
             )
-        elif undersampled:
-            logger.info(
-                "Only %s accepted steps out of target %s. "
-                "Discarding this point. "
-                "This is expected at the beginning of the run, increase 'walks'. "
-                "This can also happen when the geometry of the likelihood surface "
-                "changes drastically.",
-                naccept,
-                args.kwargs["target"],
-            )
-            logl = args.loglstar - 1
 
         return SamplerReturn(
             u=current_u,
@@ -399,8 +384,6 @@ class ACTTrackingEnsembleWalk(BaseEnsembleSampler):
     def build_cache(args):
         # Bounds
         periodic = args.kwargs.get("periodic", None)
-        reflective = args.kwargs.get("reflective", None)
-        boundary_kwargs = dict(periodic=periodic, reflective=reflective)
 
         proposals, common_kwargs, proposal_kwargs = _get_proposal_kwargs(args)
 
@@ -439,7 +422,7 @@ class ACTTrackingEnsembleWalk(BaseEnsembleSampler):
             u_prop = proposal_funcs[prop](
                 u=current_u, **common_kwargs, **proposal_kwargs[prop]
             )
-            u_prop = apply_boundaries_(u_prop=u_prop, **boundary_kwargs)
+            u_prop = apply_boundaries_(u_prop=u_prop, periodic=periodic)
             success = False
             if u_prop is not None:
                 v_prop = args.prior_transform(np.array(u_prop))
@@ -612,8 +595,6 @@ class AcceptanceTrackingRWalk(EnsembleWalkSampler):
         rstate = get_random_generator(args.rseed)
 
         periodic = args.kwargs.get("periodic", None)
-        reflective = args.kwargs.get("reflective", None)
-        boundary_kwargs = dict(periodic=periodic, reflective=reflective)
 
         current_u = args.u
         nlive = args.kwargs.get("nlive", args.kwargs.get("walks", 100))
@@ -636,7 +617,7 @@ class AcceptanceTrackingRWalk(EnsembleWalkSampler):
             u_prop = proposal_funcs[prop](
                 current_u, **common_kwargs, **proposal_kwargs[prop]
             )
-            u_prop = apply_boundaries_(u_prop, **boundary_kwargs)
+            u_prop = apply_boundaries_(u_prop, periodic=periodic)
 
             if u_prop is None:
                 nfail += 1
@@ -787,7 +768,7 @@ def _get_proposal_kwargs(args):
             )
         live = np.unique(live, axis=0)
         matches = np.where(np.equal(current_u, live).all(axis=1))[0]
-        np.delete(live, matches, 0)
+        live = np.delete(live, matches, 0)
 
     if isinstance(proposals, (list, set, tuple)):
         proposals = rstate.choice(proposals, int(walks))
@@ -937,10 +918,12 @@ def propose_volumetric(
     return u_prop
 
 
-def apply_boundaries_(u_prop, periodic, reflective):
+def apply_boundaries_(u_prop, periodic):
     """
-    Apply the periodic and reflective boundaries and test if we are inside the
-    unit cube.
+    Apply the periodic boundaries and test if we are inside the unit cube.
+
+    Reflective boundaries are not supported as they do not preserve detailed
+    balance.
 
     Parameters
     ----------
@@ -948,8 +931,6 @@ def apply_boundaries_(u_prop, periodic, reflective):
         The proposed point in the unit hypercube space.
     periodic: np.ndarray
         Indices of the parameters with periodic boundaries.
-    reflective: np.ndarray
-        Indices of the parameters with reflective boundaries.
 
     Returns
     =======
@@ -960,10 +941,6 @@ def apply_boundaries_(u_prop, periodic, reflective):
     # Wrap periodic parameters
     if periodic is not None:
         u_prop[periodic] = np.mod(u_prop[periodic], 1)
-
-    # Reflect
-    if reflective is not None:
-        u_prop[reflective] = apply_reflect(u_prop[reflective])
 
     if u_prop.min() < 0 or u_prop.max() > 1:
         return None
