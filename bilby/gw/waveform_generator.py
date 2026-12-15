@@ -390,6 +390,13 @@ class GWSignalWaveformGenerator(WaveformGenerator):
         Whether to model orbital eccentricity (default=False)
     tidal: bool
         Whether to model tidal deformability of the individual objects (default=False)
+    extra_source_parameters: list or dict, optional
+        Further parameters to pass to gwsignal, as a list of gwsignal parameter names
+        or as a dict mapping bilby names to gwsignal names, in the units of gwsignal's
+        parameter conventions. They are passed as given, together with bilby's
+        detector-frame masses, so a frequency in Hz (e.g. an f-mode frequency) is an
+        observed, detector-frame frequency. A listed parameter that is neither sampled
+        nor fixed is not passed to gwsignal.
     sampling_frequency: float, optional
         The sampling frequency
     duration: float, optional
@@ -410,10 +417,20 @@ class GWSignalWaveformGenerator(WaveformGenerator):
 
     generator_pickles = False
 
-    def __init__(self, spinning=True, eccentric=False, tidal=False, **kwargs):
+    def __init__(
+        self,
+        spinning=True,
+        eccentric=False,
+        tidal=False,
+        extra_source_parameters=None,
+        **kwargs,
+    ):
         self.spinning = spinning
         self.tidal = tidal
         self.eccentric = eccentric
+        if isinstance(extra_source_parameters, (list, tuple, set)):
+            extra_source_parameters = {key: key for key in extra_source_parameters}
+        self.extra_source_parameters = dict(extra_source_parameters or {})
         super().__init__(**kwargs)
         self.waveform_approximant = self.waveform_arguments["waveform_approximant"]
         self.generator = self._create_generator()
@@ -458,16 +475,20 @@ class GWSignalWaveformGenerator(WaveformGenerator):
             f"parameter_conversion={param_conv_name}, "
             f"waveform_arguments={self.waveform_arguments}, "
             f"spinning={self.spinning}, eccentric={self.eccentric}, tidal={self.tidal}"
+            f", extra_source_parameters={self.extra_source_parameters}"
             ")"
         )
 
     @property
     def meta_data(self):
-        return dict(
+        meta_data = dict(
             spinning=self.spinning,
             eccentric=self.eccentric,
             tidal=self.tidal,
         )
+        if self.extra_source_parameters:
+            meta_data["extra_source_parameters"] = self.extra_source_parameters
+        return meta_data
 
     @property
     def defaults(self):
@@ -502,6 +523,7 @@ class GWSignalWaveformGenerator(WaveformGenerator):
     def _from_bilby_parameters(self, **parameters):
         from .conversion import bilby_to_lalsimulation_spins
 
+        parameters = {**dict.fromkeys(self.extra_source_parameters), **parameters}
         parameters = self._format_parameters(parameters)
 
         waveform_kwargs = dict(
@@ -607,7 +629,21 @@ class GWSignalWaveformGenerator(WaveformGenerator):
             if key in extra_args.keys():
                 del extra_args[key]
 
-        gwsignal_dict.update(extra_args)
+        for bilby_key, gwsignal_key in self.extra_source_parameters.items():
+            extra_args.pop(bilby_key, None)
+            if parameters[bilby_key] is not None:
+                extra_args[gwsignal_key] = parameters[bilby_key]
+
+        gwsignal_dict.update(
+            {
+                key: (
+                    val << Cosmo_units_dictionary[key]
+                    if key in Cosmo_units_dictionary
+                    else val
+                )
+                for key, val in extra_args.items()
+            }
+        )
         return gwsignal_dict
 
     def frequency_domain_strain(self, parameters):
@@ -703,7 +739,9 @@ class GWSignalWaveformGenerator(WaveformGenerator):
     }
 
     def _parameters_from_source_model(self):
-        return self._all_parameters.difference(self.defaults.keys())
+        return (self._all_parameters | set(self.extra_source_parameters)).difference(
+            self.defaults.keys()
+        )
 
 
 def _try_waveform_call(func, parameters, generator, catch_waveform_errors):
