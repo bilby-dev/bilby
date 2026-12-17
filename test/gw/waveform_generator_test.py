@@ -1047,6 +1047,55 @@ class TestGWSignalGenerator(unittest.TestCase):
         # Ensure sampling_frequency and duration have different values in our test
         assert wfg.sampling_frequency != wfg.duration
 
+    def test_multibanding_and_relative_binning(self):
+        def sequence(gwsignal_dict, generator, frequencies):
+            hp = (1 + 1j) * np.asarray(frequencies)
+            return mock.Mock(hp=mock.Mock(value=hp), hc=mock.Mock(value=2 * hp))
+
+        parameters = dict(
+            mass_1=10.0, mass_2=10.0, theta_jn=1.0, luminosity_distance=1.0, phase=0.0
+        )
+
+        nodes = np.array([10.0, 20.0, 50.0, 100.0, 120.0])
+        wfg = self.get_wfgen(
+            spinning=False,
+            waveform_arguments=dict(
+                waveform_approximant="IMRPhenomD",
+                maximum_frequency=100.0,
+                frequencies=nodes,
+            ),
+        )
+        with mock.patch(
+            "lalsimulation.gwsignal.GenerateFDWaveformSequence",
+            side_effect=sequence,
+            create=True,
+        ) as generate:
+            # multibanding: start at the lowest node, zero above maximum_frequency
+            wf = wfg.frequency_domain_strain(parameters)
+            gwsignal_dict = generate.call_args.args[0]
+            np.testing.assert_array_equal(
+                generate.call_args.kwargs["frequencies"], nodes
+            )
+            assert gwsignal_dict["f22_start"].value == 10.0
+            assert "frequencies" not in gwsignal_dict
+            expected = (1 + 1j) * nodes * (nodes <= 100.0)
+            np.testing.assert_array_equal(wf["plus"], expected)
+            np.testing.assert_array_equal(wf["cross"], 2 * expected)
+
+            # relative binning: the bin edges, except for the fiducial waveform
+            edges = np.array([20.0, 40.0, 80.0])
+            del wfg.waveform_arguments["frequencies"]
+            wfg.waveform_arguments.update(frequency_bin_edges=edges, fiducial=0)
+            wfg.frequency_domain_strain(parameters)
+            np.testing.assert_array_equal(
+                generate.call_args.kwargs["frequencies"], edges
+            )
+            generate.reset_mock()
+            wfg.waveform_arguments["fiducial"] = 1
+            wf = wfg.frequency_domain_strain(parameters)
+            generate.assert_not_called()
+        assert len(wf["plus"]) == len(wfg.frequency_array)
+
 
 if __name__ == "__main__":
     unittest.main()
