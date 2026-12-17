@@ -968,6 +968,24 @@ class TestGWSignalGenerator(unittest.TestCase):
         print(expected)
         assert expected == parameters
 
+    def test_mode_array_is_passed_as_tuples_of_ints(self):
+        # bilby_pipe passes mode arrays as lists, of strings in
+        # injection-waveform-arguments; convert them as for the source functions (#820)
+        parameters = dict(
+            mass_1=10.0, mass_2=10.0, theta_jn=1.0, luminosity_distance=1.0, phase=0.0
+        )
+        wfg = self.get_wfgen(
+            spinning=False,
+            waveform_arguments=dict(
+                waveform_approximant="IMRPhenomXHM", mode_array=[[2, 2], ["3", "3"]]
+            ),
+        )
+        gwsignal_dict = wfg._from_bilby_parameters(**parameters)
+        assert gwsignal_dict["ModeArray"] == [(2, 2), (3, 3)]
+        wfg.waveform_arguments["mode_array"] = [[2.0, 2.0]]
+        with self.assertRaisesRegex(ValueError, "Unable to convert mode_array"):
+            wfg._from_bilby_parameters(**parameters)
+
     def test_gwsignal_generator_matches_base(self):
         base = bilby.gw.waveform_generator.WaveformGenerator(
             duration=4,
