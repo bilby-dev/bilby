@@ -1,3 +1,5 @@
+from functools import partial
+
 import array_api_compat as aac
 import numpy as np
 
@@ -382,6 +384,13 @@ class GWSignalWaveformGenerator(WaveformGenerator):
     This wrapper allows sets of parameters to be enabled/disabled.
     When, e.g., :code:`spinning=False` all spin parameters will be fixed to zero.
 
+    With the multibanding and relative binning likelihoods, the waveform is evaluated
+    at the frequencies they request with :code:`GenerateFDWaveformSequence`, which the
+    gwsignal generator must support.
+    For multibanding without a :code:`minimum_frequency` in the waveform arguments,
+    the model starts at the lowest requested frequency, as LAL's
+    :code:`SimInspiralChooseFDWaveformSequence` does.
+
     Parameters
     ==========
     spinning: bool
@@ -506,7 +515,7 @@ class GWSignalWaveformGenerator(WaveformGenerator):
 
         waveform_kwargs = dict(
             reference_frequency=50.0,
-            minimum_frequency=20.0,
+            minimum_frequency=self._default_minimum_frequency(),
             maximum_frequency=self.frequency_array[-1],
             mode_array=None,
             pn_amplitude_order=0,
@@ -603,6 +612,9 @@ class GWSignalWaveformGenerator(WaveformGenerator):
             "pn_tidal_order",
             "pn_phase_order",
             "numerical_relativity_file",
+            "frequencies",
+            "frequency_bin_edges",
+            "fiducial",
         ]:
             if key in extra_args.keys():
                 del extra_args[key]
@@ -611,6 +623,10 @@ class GWSignalWaveformGenerator(WaveformGenerator):
         return gwsignal_dict
 
     def frequency_domain_strain(self, parameters):
+        frequencies = self._requested_frequencies()
+        if frequencies is not None:
+            return self._frequency_domain_strain_sequence(parameters, frequencies)
+
         from lalsimulation.gwsignal import GenerateFDWaveform
 
         hpc = _try_waveform_call(
@@ -624,13 +640,7 @@ class GWSignalWaveformGenerator(WaveformGenerator):
         if wf is None:
             return None
 
-        minimum_frequency = self.waveform_arguments.get("minimum_frequency", 20.0)
-        maximum_frequency = self.waveform_arguments.get(
-            "maximum_frequency", self.frequency_array[-1]
-        )
-        frequency_bounds = (self.frequency_array >= minimum_frequency) * (
-            self.frequency_array <= maximum_frequency
-        )
+        frequency_bounds = self._frequency_bounds(self.frequency_array)
         for key in wf:
             wf[key] *= frequency_bounds
 
@@ -643,6 +653,54 @@ class GWSignalWaveformGenerator(WaveformGenerator):
                 wf[key][frequency_bounds] *= time_shift
 
         return wf
+
+    def _requested_frequencies(self):
+        if self.waveform_arguments.get("fiducial", 0) == 1:
+            return None
+        frequencies = self.waveform_arguments.get("frequencies")
+        if frequencies is None:
+            frequencies = self.waveform_arguments.get("frequency_bin_edges")
+        return frequencies
+
+    def _frequency_domain_strain_sequence(self, parameters, frequencies):
+        try:
+            from lalsimulation.gwsignal import GenerateFDWaveformSequence
+        except ImportError:
+            raise ImportError(
+                "The installed lalsimulation has no GenerateFDWaveformSequence, which "
+                "the GWSignal waveform generator needs for the multibanding and "
+                "relative binning likelihoods."
+            )
+
+        hpc = _try_waveform_call(
+            partial(GenerateFDWaveformSequence, frequencies=frequencies),
+            self._from_bilby_parameters(**parameters),
+            self.generator,
+            self.waveform_arguments.get("catch_waveform_errors", False),
+        )
+        if hpc is None:
+            return None
+
+        frequency_bounds = self._frequency_bounds(frequencies)
+        return dict(
+            plus=np.asarray(hpc.hp.value) * frequency_bounds,
+            cross=np.asarray(hpc.hc.value) * frequency_bounds,
+        )
+
+    def _default_minimum_frequency(self):
+        frequencies = self.waveform_arguments.get("frequencies")
+        return 20.0 if frequencies is None else float(np.min(frequencies))
+
+    def _frequency_bounds(self, frequency_array):
+        minimum_frequency = self.waveform_arguments.get(
+            "minimum_frequency", self._default_minimum_frequency()
+        )
+        maximum_frequency = self.waveform_arguments.get(
+            "maximum_frequency", self.frequency_array[-1]
+        )
+        return (frequency_array >= minimum_frequency) * (
+            frequency_array <= maximum_frequency
+        )
 
     def time_domain_strain(self, parameters):
         from lalsimulation.gwsignal import GenerateTDWaveform
