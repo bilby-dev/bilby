@@ -43,9 +43,6 @@ sphinx-sitemap = "*"
 [feature.doc.pypi-dependencies]
 autodoc = "*"
 myst_parser = "*"
-nessai-bilby = "*"
-nestle-bilby = "*"
-zeus-bilby = "*"
 
 [feature.dynesty.pypi-dependencies]
 dynesty = { git = "https://github.com/joshspeagle/dynesty.git", branch = "master" }
