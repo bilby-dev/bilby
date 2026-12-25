@@ -491,6 +491,25 @@ class TestResult(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.result.plot_corner(priors="test")
 
+    def test_plot_corner_with_conditional_priors(self):
+        def condition_func(reference_params, x):
+            return dict(
+                minimum=reference_params["minimum"],
+                maximum=np.minimum(reference_params["maximum"], x),
+            )
+
+        priors = bilby.core.prior.ConditionalPriorDict()
+        priors["x"] = bilby.core.prior.Uniform(0, 5, "x")
+        priors["y"] = bilby.core.prior.ConditionalUniform(
+            -2, 2, "y", condition_func=condition_func
+        )
+        # A sampler draw leaves the conditional prior state sized by the
+        # draw, which used to break the prior overlay in plot_corner.
+        priors.sample(17)
+        self.result.priors = priors
+        self.result.plot_corner(priors=True)
+        self.result.plot_corner(priors=priors)
+
     def test_get_credible_levels(self):
         levels = self.result.get_all_injection_credible_levels()
         self.assertDictEqual(levels, dict(x=0.68, y=0.72))
