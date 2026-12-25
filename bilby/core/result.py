@@ -1599,10 +1599,26 @@ class Result(object):
         if priors is True:
             priors = getattr(self, "priors", False)
         if isinstance(priors, dict):
+            prior_samples = None
             for i, par in enumerate(plot_parameter_keys):
                 ax = axes[i + i * len(plot_parameter_keys)]
-                theta = np.linspace(ax.get_xlim()[0], ax.get_xlim()[1], 300)
-                ax.plot(theta, priors[par].prob(theta), color="C2")
+                if getattr(priors[par], "required_variables", None):
+                    # A conditional prior has no standalone density: its
+                    # prob() depends on the conditioning parameters, whose
+                    # stored state is sized by the last sampler draw, not
+                    # by the plotting grid. Draw joint prior samples once
+                    # and histogram the marginal instead.
+                    if prior_samples is None:
+                        prior_samples = priors.sample(size=10000)
+                    counts, edges = np.histogram(
+                        prior_samples[par], bins=50, density=True
+                    )
+                    xlim = ax.get_xlim()
+                    ax.stairs(counts, edges, color="C2")
+                    ax.set_xlim(xlim)
+                else:
+                    theta = np.linspace(ax.get_xlim()[0], ax.get_xlim()[1], 300)
+                    ax.plot(theta, priors[par].prob(theta), color="C2")
         elif priors in [False, None]:
             pass
         else:
