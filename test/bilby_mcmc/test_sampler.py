@@ -3,8 +3,18 @@ import shutil
 import unittest
 
 import bilby
-from bilby.bilby_mcmc.sampler import Bilby_MCMC, BilbyMCMCSampler
-from bilby.bilby_mcmc.utils import ConvergenceInputs
+from bilby.bilby_mcmc.chain import Sample
+from bilby.bilby_mcmc.sampler import (
+    Bilby_MCMC,
+    BilbyMCMCSampler,
+    BilbyPTMCMCSampler,
+)
+from bilby.bilby_mcmc.utils import (
+    LOGLKEY,
+    LOGPKEY,
+    ConvergenceInputs,
+    ParallelTemperingInputs,
+)
 from bilby.core.sampler.base_sampler import SamplerError
 import numpy as np
 import pandas as pd
@@ -85,6 +95,36 @@ class TestBilbyMCMCSampler(unittest.TestCase):
         self.assertEqual(sampler.chain.position, nsteps)
         self.assertEqual(sampler.accepted + sampler.rejected, nsteps)
         self.assertTrue(isinstance(sampler.samples, pd.DataFrame))
+
+    def test_chains_continue_from_swapped_samples(self):
+        pt_kwargs = Bilby_MCMC.default_kwargs | dict(ntemps=2, Tmax=10)
+        ptsampler = BilbyPTMCMCSampler(
+            convergence_inputs=self.convergence_inputs,
+            pt_inputs=ParallelTemperingInputs(
+                **{key: pt_kwargs[key] for key in ParallelTemperingInputs._fields}
+            ),
+            proposal_cycle="default_noNFnoGMnoKD",
+            pt_rejection_sample=False,
+            pool=None,
+            use_ratio=False,
+            evidence_method="stepping_stone",
+            initial_sample_method="prior",
+            initial_sample_dict=None,
+        )
+        cold_chain, hot_chain = [s.chain for s in ptsampler.sampler_list]
+
+        # The swap is always accepted if the hot sample has the larger likelihood
+        cold_sample = Sample({"m": 1.0, "c": 1.0, LOGLKEY: -20.0, LOGPKEY: -3.0})
+        hot_sample = Sample({"m": 0.5, "c": 0.2, LOGLKEY: -10.0, LOGPKEY: -3.0})
+        cold_chain.append(cold_sample)
+        hot_chain.append(hot_sample)
+        ptsampler.swap_tempered_chains()
+
+        self.assertEqual(ptsampler.primary_sampler.pt_accepted, 1)
+        self.assertEqual(cold_chain[-1], hot_sample)
+        self.assertEqual(hot_chain[-1], cold_sample)
+        self.assertEqual(cold_chain.current_sample, hot_sample)
+        self.assertEqual(hot_chain.current_sample, cold_sample)
 
 
 def test_get_expected_outputs():

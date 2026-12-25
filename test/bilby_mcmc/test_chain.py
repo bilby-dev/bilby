@@ -91,6 +91,21 @@ class TestChain(unittest.TestCase):
         chain[-1] = s
         self.assertEqual(s, chain[-1])
 
+    def test_set_item_updates_current_sample(self):
+        chain = self.create_chain()
+
+        last_sample = chain[-1]
+        chain[10] = self.create_random_sample()
+        self.assertEqual(last_sample, chain.current_sample)
+
+        s = self.create_random_sample()
+        chain[-1] = s
+        self.assertEqual(s, chain.current_sample)
+
+        s = self.create_random_sample()
+        chain[chain.position] = s
+        self.assertEqual(s, chain.current_sample)
+
     def test_random_sample(self):
         chain = self.create_chain()
         c1 = chain.random_sample
