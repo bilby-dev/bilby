@@ -128,6 +128,10 @@ class Chain(object):
 
         self._chain_array[index] = sample.list
 
+        # The next step starts from current_sample, so it must follow the last entry
+        if index == self.position:
+            self.current_sample = sample
+
     def key_to_idx(self, key):
         return self.keys.index(key)
 
