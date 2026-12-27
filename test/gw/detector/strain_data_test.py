@@ -260,6 +260,60 @@ class TestInterferometerStrainData(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ifosd.frequency_domain_strain = np.array([1])
 
+    def test_create_power_spectral_density_removes_analysis_segment(self):
+        sampling_frequency = 1024.0
+        duration = 64.0
+        fft_length = 4.0
+        start_time = 1126259462.0
+        time_array = (
+            start_time
+            + np.arange(int(duration * sampling_frequency)) / sampling_frequency
+        )
+        rng = np.random.default_rng(123)
+        noise = rng.normal(0.0, 1.0, size=len(time_array))
+
+        seg_start = start_time + 30.0
+        seg_end = seg_start + fft_length
+        dt = time_array - (seg_start + 2.5)
+        signal = (
+            2.3
+            * np.exp(-0.5 * (dt / 0.12) ** 2)
+            * np.cos(2 * np.pi * (120.0 * dt + 120.0 * dt**2))
+        )
+        signal[(time_array < seg_start) | (time_array > seg_end)] = 0.0
+
+        strain_with_signal = bilby.gw.detector.InterferometerStrainData(roll_off=0.2)
+        strain_with_signal.set_from_time_domain_strain(
+            time_domain_strain=noise + signal,
+            time_array=time_array,
+        )
+        strain_noise_only = bilby.gw.detector.InterferometerStrainData(roll_off=0.2)
+        strain_noise_only.set_from_time_domain_strain(
+            time_domain_strain=noise,
+            time_array=time_array,
+        )
+
+        _, psd_with_signal = strain_with_signal.create_power_spectral_density(
+            fft_length=fft_length,
+            analysis_segment_start_time=seg_start,
+        )
+        _, psd_noise_only = strain_noise_only.create_power_spectral_density(
+            fft_length=fft_length,
+            analysis_segment_start_time=seg_start,
+        )
+        np.testing.assert_array_equal(psd_with_signal, psd_noise_only)
+
+        # Control: a segment outside the data window must leave the PSD unchanged.
+        _, psd_no_removal = strain_with_signal.create_power_spectral_density(
+            fft_length=fft_length,
+            analysis_segment_start_time=None,
+        )
+        _, psd_outside = strain_with_signal.create_power_spectral_density(
+            fft_length=fft_length,
+            analysis_segment_start_time=start_time - 10.0,
+        )
+        np.testing.assert_array_equal(psd_outside, psd_no_removal)
+
 
 class TestInterferometerStrainDataEquals(unittest.TestCase):
     def setUp(self):
