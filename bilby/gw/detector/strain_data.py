@@ -462,9 +462,8 @@ class InterferometerStrainData(object):
         if analysis_segment_start_time is not None:
             analysis_segment_end_time = analysis_segment_start_time + fft_length
             inside = (
-                analysis_segment_start_time
-                > self.time_array[0] + analysis_segment_end_time
-                < self.time_array[-1]
+                analysis_segment_start_time > self.time_array[0]
+                and analysis_segment_end_time < self.time_array[-1]
             )
             if inside:
                 logger.info("Removing analysis segment data from the PSD data")
